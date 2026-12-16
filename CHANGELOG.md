@@ -10,4 +10,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 - feat: [#1](https://github.com/webship/phoenix-steps/issues/1) Add step definitions for apps built with Phoenix ([#2](https://github.com/webship/phoenix-steps/pull/2))
 
+### Fixed
+
+- docs: [#3](https://github.com/webship/phoenix-steps/issues/3) Take the mail catcher's address from the app's address in the README ([#4](https://github.com/webship/phoenix-steps/pull/4))
+
 [2.0.0]: https://github.com/webship/phoenix-steps/releases/tag/v2.0.0
