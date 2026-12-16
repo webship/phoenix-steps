@@ -264,8 +264,11 @@ The steps of [Logging in first](#logging-in-first), and:
   (or the form sent). A form the server refuses stays on the page with its errors.
 - The login form is live: its fields go over the socket first, then the page asks the browser to post the form
   (`phx-trigger-action`); the browser loads the next page.
-- A refused login comes back to the login page with the flash message "Invalid email or password"; the email is
-  kept, the password is not.
+- A refused login comes back to the login page with the flash message "Invalid email or password". On live pages
+  the email is kept and the password is not; the login page rendered on each request (`--no-live`) is rendered
+  again with what was typed, the password too, so the scenario that checks the password field carries `@live`.
+- The browser itself refuses to send an address without the @ sign (the email field), so the check a person meets
+  for it is the live page's, as it is typed.
 - The flash messages are toasts in the top corner of the page: a message shown after a login lies over the logout
   link of the navigation until it is closed (a click closes it). The steps close the messages over a control before
   they click it, as a person does.
