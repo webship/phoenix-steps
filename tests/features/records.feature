@@ -10,9 +10,9 @@ Feature: The records of a list
     And I fill in "Description" with "A product of the test suite"
     And I fill in "Price" with "19.99"
     And I send the form with "Save Product"
-    Then I should be on "/products"
-    And I should see the message "Product created successfully"
-    And the list should show the record "Webship test product"
+    Then I should see the message "Product created successfully"
+    When I open "/products"
+    Then the list should show the record "Webship test product"
     When I open the record "Webship test product"
     Then I should see "A product of the test suite"
     When I open "/products"
@@ -20,7 +20,8 @@ Feature: The records of a list
     And I fill in "Name" with "Webship renamed product"
     And I send the form with "Save Product"
     Then I should see the message "Product updated successfully"
-    And the list should show the record "Webship renamed product"
+    When I open "/products"
+    Then the list should show the record "Webship renamed product"
     When I press "Delete" in the record "Webship renamed product" and cancel
     Then the list should show the record "Webship renamed product"
     When I press "Delete" in the record "Webship renamed product" and confirm

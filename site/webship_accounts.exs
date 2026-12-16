@@ -12,6 +12,9 @@
 # Site.Accounts.User.password_changeset/3.
 import Ecto.Query
 
+# Only what the script prints: the development server's settings log every query.
+Logger.configure(level: :warning)
+
 alias Site.Repo
 alias Site.Accounts
 alias Site.Accounts.User

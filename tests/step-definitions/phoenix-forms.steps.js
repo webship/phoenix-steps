@@ -86,7 +86,14 @@ async function pressAndWait(world, locator) {
 When(/^(I |we )*send the form with "([^"]+)"$/, { timeout: 60000 }, async function (pronounCase, name) {
   await pageReady(this);
   this.__formBefore = await before(this);
-  await pressAndWait(this, await button(this, name));
+  const locator = await button(this, name);
+  // A form sent by the browser to its action and refused there is rendered again at that address.
+  this.__formBefore.action = await locator.evaluate((el) => {
+    const form = el.form || el.closest('form');
+    return form && form.getAttribute('action') ? new URL(form.getAttribute('action'), document.baseURI).href : '';
+  }).catch(() => '');
+  this.__formBefore.button = name;
+  await pressAndWait(this, locator);
 });
 
 /**
@@ -164,8 +171,13 @@ Then(/^the form should have been sent back to (?:me|us)$/, async function () {
   const was = this.__formBefore;
   if (!was) throw failure(this, 'Expected a form sent earlier in the scenario, but none was.', 'Send one first: "When I send the form with "Save Product"".');
   await pageReady(this);
-  if (pathOf(this.page.url()) !== pathOf(was.url)) {
-    throw failure(this, `Expected the server to send the form back to ${was.url}, but the browser is on ${this.page.url()}: the form was taken.`, 'A form the server refuses is shown again with the errors of its checks: a live page keeps it on the page, a controller renders it again.');
+  const here = pathOf(this.page.url());
+  // Refused, the form is where it was (a live page keeps it), or rendered again at the address it was
+  // sent to (a controller renders it again in its answer), with its button still there.
+  const again = !!was.action && here === pathOf(was.action) && !!was.button
+    && (await (await buttonByName(this, was.button)).count()) > 0;
+  if (here !== pathOf(was.url) && !again) {
+    throw failure(this, `Expected the server to send the form back to ${was.url}, but the browser is on ${this.page.url()}: the form was taken.`, 'A form the server refuses is shown again with the errors of its checks: a live page keeps it on the page, a controller renders it again in the answer to the address it was sent to.');
   }
 });
 

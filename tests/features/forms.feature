@@ -33,18 +33,25 @@ Feature: Forms and their errors
     And the field "Email" should show the error "has already been taken"
     And the field "Email" should still hold "administrator@example.com"
 
-  Scenario: The registration form refuses an address without the @ sign
+  # The browser itself refuses to send an address without the @ sign (an email field), so the live page's
+  # check as it is typed is the one a person meets.
+  @live
+  Scenario: The registration form checks an address without the @ sign as it is typed
     Given I open "/users/register"
-    When I fill in "Email" with "not an email"
-    And I send the form with "Create an account"
+    When I change the field "Email" to "not an email"
     Then the field "Email" should show the error "must have the @ sign and no spaces"
 
-  Scenario: A wrong password is refused with a flash message, shown once, and the email kept
+  Scenario: A wrong password is refused with a flash message, shown once
     When I log in with the email "editor@example.com" and the password "wrong-password"
     Then I should be on "/users/log-in"
     And I should see the message "Invalid email or password"
-    And the field "Password" should be empty again
     And the message "Invalid email or password" should be shown only once
+
+  @live
+  Scenario: A refused login keeps the email and never gives the password back
+    When I log in with the email "editor@example.com" and the password "wrong-password"
+    Then the field "Email" should still hold "editor@example.com"
+    And the field "Password" should be empty again
 
   @live
   Scenario: A flash message closes on a click
