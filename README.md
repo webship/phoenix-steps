@@ -131,8 +131,8 @@ require: [
 tags: process.env.CUCUMBER_TAGS || 'not @wip and not @must-fail and not @development and not @controller',
 worldParameters: {
   launchUrl: process.env.LAUNCH_URL || 'https://phoenixsteps.ddev.site',
-  // The mail catcher of the app, where the login links it sends are read.
-  mailUrl: process.env.MAIL_URL || 'https://phoenixsteps.ddev.site:8026',
+  // The mail catcher of the app, where the login links it sends are read: port 8026 of the app's address.
+  mailUrl: process.env.MAIL_URL || `${(process.env.LAUNCH_URL || 'https://phoenixsteps.ddev.site').replace(/\/+$/, '')}:8026`,
   // The login page, the address the logout link sends to, a page only a signed-in account may open, and the session cookie.
   session: { loginPath: '/users/log-in', logoutPath: '/users/log-out', homePath: '/products', cookieName: '_site_key' },
   users: {
