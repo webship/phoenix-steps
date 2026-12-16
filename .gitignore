@@ -1,0 +1,13 @@
+node_modules/
+.claude/
+tests/reports/*.json
+tests/reports/*.html
+tests/reports/*.pdf
+screenshots/
+videos/
+*.log
+.DS_Store
+# What webship-js's install scaffolds into a project; this pack has its own.
+tests/features/check-homepage.feature
+tests/step-definitions/custom.js
+tests/step-definitions/README.md
