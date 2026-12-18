@@ -4,6 +4,10 @@
 
 [![Test](https://github.com/webship/phoenix-steps/actions/workflows/test.yml/badge.svg)](https://github.com/webship/phoenix-steps/actions/workflows/test.yml)
 
+<!-- links:start -->
+**Links:** [npm](https://www.npmjs.com/package/@webship-js/phoenix-steps) · [GitHub](https://github.com/webship/phoenix-steps) · [Issues](https://github.com/webship/phoenix-steps/issues) · [Changelog](https://github.com/webship/phoenix-steps/blob/2.0.x/CHANGELOG.md) · [Docs](https://webship.co/docs/webship-js/2.0.x/phoenix-step-definitions) · [Webship-js](https://webship.co/docs/webship-js/2.0.x)
+<!-- links:end -->
+
 Cucumber step definitions for testing apps built with [Phoenix](https://www.phoenixframework.org) with
 [webship-js](https://webship.co/docs/webship-js/2.0.x), a BDD browser automation harness built on Playwright and
 Cucumber-js. A framework ships no fixed screens, so the pack covers what the official generators give a new app
@@ -172,6 +176,16 @@ LAUNCH_URL=https://phxsite.ddev.site npx cucumber-js           # the Workspace's
 npx cucumber-js tests/features/forms.feature                   # one feature
 CUCUMBER_TAGS=@critical npx cucumber-js                        # one tag
 ```
+
+## Install
+
+```bash
+npm install --save-dev webship-js @webship-js/phoenix-steps
+```
+
+Then add its steps to `cucumber.js`, after those of webship-js, as in [From nothing to a green run](#from-nothing-to-a-green-run).
+
+In the [Webship Workspace](https://webship.co/docs/webship-workspace/1.0.x) (container-based, DDEV by default), the [`@webship.co/workspace-phoenix`](https://webship.co/docs/webship-workspace/1.0.x/plugins/phoenix) plugin builds a site and wires this pack into its tests: see [its Install section](https://github.com/webship/workspace-phoenix#install).
 
 ## Steps
 
