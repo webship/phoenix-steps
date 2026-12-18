@@ -1,6 +1,6 @@
 {
   "name": "@webship-js/phoenix-steps",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Cucumber step definitions for apps built with Phoenix, a pack for webship-js (Playwright and Cucumber): live pages waited on until their socket is connected and no event is waiting for the server, forms checked as they are typed in and sent, the errors beside each field, the flash messages, the login with a password and with a link sent by email, the logout, the pages that need a login or a recent login, the security token of every form, the session cookie, the records of a generated list (new, edit, show, delete), the 404 and 500 pages, and the debug page and dashboard of the development server, absent in production. Proven on the official generators (the authentication and a live list), never waiting on a clock.",
   "main": "tests/step-definitions/phoenix-helpers.js",
   "files": [
