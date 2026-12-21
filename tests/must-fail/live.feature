@@ -29,5 +29,6 @@ Feature: Assertions that must fail: live pages and their records
     Fails with: Found: "can't be blank"
     Given I am a logged in user with the "administrator" user
     When I open "/products/new"
+    And I change the field "Name" to "Webship must-fail product"
     And I change the field "Name" to ""
     Then the field "Name" should show no error

@@ -334,12 +334,17 @@ async function closeCoveringMessages(world, target) {
 /**
  * Click a control the way a person does (webship-js's clickLocator: one
  * visible match, Playwright's actionability, a failure that says why), after
- * closing the flash messages that lie over it.
+ * closing the flash messages that lie over it. The steps wait for the control
+ * itself first (ifShown, the lookup length); the click gets the page length,
+ * because a click that makes the browser send a form waits until the next
+ * page starts to load, and an app that sends mail before it answers the form
+ * takes longer than the lookup length.
  */
 async function clickControl(world, locator, name) {
   const target = await oneVisible(locator);
   if (await target.count()) await closeCoveringMessages(world, target.first());
-  await clickLocator(world.page, target, name, { world });
+  // webship/webship-js#797: clickLocator's default (lookup) length also bounds the navigation the click starts.
+  await clickLocator(world.page, target, name, { world, timeout: waitBudget(world, 'page') });
 }
 
 /** Open an address of the app and wait for the page to be ready. */
