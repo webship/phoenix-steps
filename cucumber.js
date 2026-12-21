@@ -114,8 +114,13 @@ module.exports = {
         administrator: account('administrator'),
         editor: account('editor'),
       },
+      // The lengths of the waits of every step, in milliseconds (webship-js's waitBudget): lookup for a
+      // control a step is about to use, step for what a step waits to see, page for a page to get ready
+      // (loaded, its live view joined, no event waiting). WEBSHIP_WAIT_LOOKUP, WEBSHIP_WAIT_STEP and
+      // WEBSHIP_WAIT_PAGE change them; each is kept below the step timeout.
+      timeouts: { lookup: 5000, step: 10000, page: 30000 },
       minWaitTime: {
-        page: 3000,
+        page: 0,
         before_scenario: 0,
         after_scenario: 0,
         before_step: 0,

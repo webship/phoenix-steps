@@ -3,7 +3,8 @@
 
 // Runs the scenarios of tests/must-fail/ and checks that every one of them
 // FAILS, at its last step, with the message its description announces
-// ("Fails with: ..."), and that the message carries a hint.
+// ("Fails with: ..."), and that the message carries a hint and the page, and
+// no call log, stack or raw timeout.
 //
 // A step that cannot fail proves nothing. Each scenario here asserts something
 // that is not true on the test site; the steps before the last one must pass.
@@ -54,6 +55,8 @@ for (const feature of JSON.parse(fs.readFileSync(report, 'utf8'))) {
     const message = strip(last.result.error_message);
     if (!message.includes(wanted.trim())) { problems.push(`${where}: failed, but not with "${wanted.trim()}":\n      ${message.split('\n').slice(0, 3).join('\n      ')}`); continue; }
     if (!/Hint:/.test(message)) { problems.push(`${where}: the failure carries no hint:\n      ${message.split('\n')[0]}`); continue; }
+    if (!/Page:/.test(message)) { problems.push(`${where}: the failure does not name the page:\n      ${message.split('\n')[0]}`); continue; }
+    if (/Call log:|^\s+at .+:\d+:\d+\)?$|Timeout \d+ms exceeded|function timed out/m.test(message)) { problems.push(`${where}: the failure shows a call log, a stack or a raw timeout:\n      ${message.split('\n').slice(0, 4).join('\n      ')}`); continue; }
     console.log(`  fails as it must: ${scenario.name}\n      ${message.split('\n')[0].trim()}`);
   }
 }
@@ -63,4 +66,4 @@ if (problems.length) {
   console.error(`\n${problems.length} problem(s) in ${count} must-fail scenario(s):\n  ${problems.join('\n  ')}`);
   process.exit(1);
 }
-console.log(`\n${count} must-fail scenarios, each failed at its last step with the announced message and a hint.`);
+console.log(`\n${count} must-fail scenarios, each failed at its last step with the announced message, a hint and the page.`);

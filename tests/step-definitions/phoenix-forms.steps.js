@@ -9,50 +9,52 @@
 // the server no longer accepts.
 
 const { Then, When } = require('@cucumber/cucumber');
+const { typeLocator, clickLocator, ifShown } = require('webship-js/tests/step-definitions/webship');
 const {
-  budget,
+  eventually,
   clean,
   failure,
   listed,
   pathOf,
+  readPage,
   pageReady,
+  newDocument,
   afterAction,
   clickControl,
   appInfo,
   documentId,
   buttonByName,
   controlByName,
-  visibleNames,
-  fieldByLabel,
-  visibleFields,
+  shownControl,
+  fieldLocator,
+  noteForm,
+  field,
   fieldError,
   pageMessages,
   shownMessages,
-  eventually,
   open,
 } = require('./phoenix-helpers');
 
-/** The visible button a person reads this name on, or a failure that lists the buttons there are. */
-async function button(world, name) {
-  const locator = await buttonByName(world, name);
-  if (!(await locator.count())) {
-    throw failure(world, `Expected a button "${name}", but ${world.page.url()} has none. Visible buttons: ${listed(await visibleNames(world, 'button'))}.`, 'A button is found by the words a person reads on it (its text, label or accessible name).');
-  }
-  return locator;
-}
-
-/** The visible field with this label, or a failure that lists the fields there are. */
-async function field(world, label) {
-  const locator = await fieldByLabel(world, label);
-  if (!(await locator.count())) {
-    throw failure(world, `Expected a field "${label}", but ${world.page.url()} has none. Visible fields: ${listed(await visibleFields(world))}.`, 'A field is found by its label, then its placeholder, then its name.');
-  }
-  return locator;
+/** The visible button a person reads this name on, waited for, or a failure that lists the buttons there are. */
+function button(world, name) {
+  return shownControl(world, buttonByName(world, name), { kind: 'button', name });
 }
 
 /** What the scenario knows before it sends a form: the document and the address. */
 async function before(world) {
   return { doc: await documentId(world), url: world.page.url() };
+}
+
+/** Does the browser itself post the form of this control (a form with an action that the live page does not take)? */
+async function browserPosts(locator) {
+  try {
+    return await locator.first().evaluate((el) => {
+      const form = el.form || el.closest('form');
+      return !!(form && form.getAttribute('action') && !form.hasAttribute('phx-submit'));
+    });
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -61,13 +63,13 @@ async function before(world) {
  * asks the browser to send the form itself (a login form does: its fields are
  * checked over the socket, then posted), the new page.
  */
-async function pressAndWait(world, locator) {
+async function pressAndWait(world, locator, name) {
   const doc = await documentId(world);
-  await afterAction(world, () => clickControl(world, locator));
-  const triggered = await world.page.evaluate(() => !!document.querySelector('form[phx-trigger-action]')).catch(() => false);
-  if (triggered && (await documentId(world)) === doc) {
-    await world.page.waitForFunction((d) => !window.__webshipPhoenix || window.__webshipPhoenix.document !== d, doc, { timeout: budget(world), polling: 100 }).catch(() => {});
-    await world.page.waitForLoadState('load', { timeout: budget(world) }).catch(() => {});
+  const posts = await browserPosts(locator);
+  await afterAction(world, () => clickControl(world, locator, name));
+  const triggered = await readPage(world, () => !!document.querySelector('form[phx-trigger-action]'), undefined, false);
+  if (posts || (triggered && (await documentId(world)) === doc)) {
+    await newDocument(world, doc);
     await pageReady(world);
   }
 }
@@ -83,24 +85,33 @@ async function pressAndWait(world, locator) {
  * Example #4: When I send the form with "Log in with email"
  * Example #5: And we send the form with "Log me in only this time"
  */
-When(/^(I |we )*send the form with "([^"]+)"$/, { timeout: 60000 }, async function (pronounCase, name) {
+When(/^(?:I |we )*send the form with "([^"]+)"$/, async function (name) {
   await pageReady(this);
   this.__formBefore = await before(this);
   const locator = await button(this, name);
   // A form sent by the browser to its action and refused there is rendered again at that address.
-  this.__formBefore.action = await locator.evaluate((el) => {
-    const form = el.form || el.closest('form');
-    return form && form.getAttribute('action') ? new URL(form.getAttribute('action'), document.baseURI).href : '';
-  }).catch(() => '');
+  try {
+    this.__formBefore.action = await locator.first().evaluate((el) => {
+      const form = el.form || el.closest('form');
+      return form && form.getAttribute('action') ? new URL(form.getAttribute('action'), document.baseURI).href : '';
+    });
+  } catch {
+    this.__formBefore.action = '';
+  }
   this.__formBefore.button = name;
-  await pressAndWait(this, locator);
+  await noteForm(this, locator);
+  await pressAndWait(this, locator, name);
 });
+
+// The security token the steps below send instead of the one the page holds.
+const EXPIRED_TOKEN = 'an-expired-security-token';
 
 /**
  * Send a form, or use a link that sends a DELETE or a POST, with a security
  * token the server no longer accepts, as after a session that ran out in
- * another tab: the form's hidden `_csrf_token` field, or the link's
- * `data-csrf`, is changed first; then the control is pressed.
+ * another tab. The page is left as it is: the token is changed in the request
+ * the browser sends (its `_csrf_token` parameter), once, then the control is
+ * pressed and the answer waited for.
  *
  * Example #1: When I use the link "Log out" with an expired security token
  * Example #2: When I send the form with "Save Product" and an expired security token
@@ -108,34 +119,59 @@ When(/^(I |we )*send the form with "([^"]+)"$/, { timeout: 60000 }, async functi
  * Example #4: When I send the form with "Log in and stay logged in" and an expired security token
  * Example #5: And I send the form with "Create an account" and an expired security token
  */
-When(/^(I |we )*(?:send the form with "([^"]+)" and|use the link "([^"]+)" with) an expired security token$/, { timeout: 60000 }, async function (pronounCase, formName, linkName) {
+When(/^(?:I |we )*(?:send the form with "([^"]+)" and|use the link "([^"]+)" with) an expired security token$/, async function (formName, linkName) {
   await pageReady(this);
   this.__formBefore = await before(this);
   const name = formName || linkName;
-  const locator = formName ? await button(this, name) : await controlByName(this, name);
-  if (!(await locator.count())) {
-    throw failure(this, `Expected a link "${name}", but ${this.page.url()} has none. Visible links and buttons: ${listed(await visibleNames(this, 'any'))}.`, 'A link is found by the words a person reads.');
+  const locator = formName ? await button(this, name) : await shownControl(this, controlByName(this, name), { kind: 'link or button', name });
+  let carries = false;
+  try {
+    carries = await locator.first().evaluate((el) => {
+      if (el.hasAttribute('data-csrf')) return true;
+      const form = el.form || el.closest('form');
+      return !!(form && form.querySelector('input[type="hidden"][name="_csrf_token"]'));
+    });
+  } catch {
+    carries = false;
   }
-  const changed = await locator.evaluate((el) => {
-    const expired = 'an-expired-security-token';
-    if (el.hasAttribute('data-csrf')) { el.setAttribute('data-csrf', expired); return 'link'; }
-    const form = el.form || el.closest('form');
-    const token = form && form.querySelector('input[type="hidden"][name="_csrf_token"]');
-    if (!token) return '';
-    token.value = expired;
-    return 'form';
-  });
-  if (!changed) {
-    throw failure(this, `Expected the ${formName ? 'form of the button' : 'link'} "${name}" to carry a security token, but it has neither a hidden _csrf_token field nor data-csrf (${this.page.url()}).`, 'A form sent by the browser carries a hidden _csrf_token field (a form component with an action); a link with method="delete" carries data-csrf. A form a live page sends over its socket has no field of its own to change.');
+  if (!carries) {
+    throw failure(this, `Expected the ${formName ? 'form of the button' : 'link'} "${name}" to carry a security token, but it has neither a hidden _csrf_token field nor data-csrf.`, {
+      hint: 'a form sent by the browser carries a hidden _csrf_token field (a form component with an action); a link with method="delete" carries data-csrf. A form a live page sends over its socket has no field of its own to change.',
+    });
   }
-  await afterAction(this, () => clickControl(this, locator));
+  let sent = false;
+  const expire = async (route) => {
+    const request = route.request();
+    if (sent || request.method() === 'GET' || request.resourceType() !== 'document') {
+      await route.fallback();
+      return;
+    }
+    sent = true;
+    const params = new URLSearchParams(request.postData() || '');
+    params.set('_csrf_token', EXPIRED_TOKEN);
+    await route.continue({ postData: params.toString() });
+  };
+  await this.page.route('**/*', expire);
+  try {
+    await afterAction(this, () => clickControl(this, locator, name));
+    await newDocument(this, this.__formBefore.doc);
+    await pageReady(this);
+  } finally {
+    await this.page.unroute('**/*', expire);
+  }
+  if (!sent) {
+    throw failure(this, `Expected "${name}" to make the browser send a form, but it sent none.`, {
+      hint: 'only a form sent by the browser (or a link that sends a DELETE or a POST) carries a token in its request.',
+    });
+  }
 });
 
 /**
- * Change a field the way a person types in it, and wait for the live page to
- * check it: the page sends the form's fields to the server on every change,
- * and the server answers with the errors of its checks. On a page that is not
- * live the field is only filled in.
+ * Change a field the way a person types in it (key by key, webship-js's
+ * typeLocator), and wait for the live page to check it: the page sends the
+ * form's fields to the server on every change, and the server answers with
+ * the errors of its checks. On a page that is not live the field is only
+ * typed in.
  *
  * Example #1: When I change the field "Name" to ""
  * Example #2: And I change the field "Price" to "-1"
@@ -143,16 +179,13 @@ When(/^(I |we )*(?:send the form with "([^"]+)" and|use the link "([^"]+)" with)
  * Example #4: When I change the field "Name" to "Webship test product"
  * Example #5: And we change the field "Password" to "short"
  */
-When(/^(I |we )*change the field "([^"]+)" to "([^"]*)"$/, { timeout: 60000 }, async function (pronounCase, label, value) {
+When(/^(?:I |we )*change the field "([^"]+)" to "([^"]*)"$/, async function (label, value) {
   await pageReady(this);
   // A live page sends the form's fields to the server on a change: that counts as sending the form.
   this.__formBefore = await before(this);
   const locator = await field(this, label);
-  await locator.fill(value, { timeout: budget(this) });
-  // A field that held this value already gets no input event from fill(): send one, as typing would.
-  await locator.evaluate((el) => {
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+  await noteForm(this, locator);
+  await typeLocator(this.page, locator, value, { world: this, name: label });
   await pageReady(this);
 });
 
@@ -169,16 +202,15 @@ When(/^(I |we )*change the field "([^"]+)" to "([^"]*)"$/, { timeout: 60000 }, a
  */
 Then(/^the form should have been sent back to (?:me|us)$/, async function () {
   const was = this.__formBefore;
-  if (!was) throw failure(this, 'Expected a form sent earlier in the scenario, but none was.', 'Send one first: "When I send the form with "Save Product"".');
+  if (!was) throw failure(this, 'Expected a form sent earlier in the scenario, but none was.', { hint: 'send one first: When I send the form with "Save Product"' });
   await pageReady(this);
   const here = pathOf(this.page.url());
-  // Refused, the form is where it was (a live page keeps it), or rendered again at the address it was
-  // sent to (a controller renders it again in its answer), with its button still there.
-  const again = !!was.action && here === pathOf(was.action) && !!was.button
-    && (await (await buttonByName(this, was.button)).count()) > 0;
-  if (here !== pathOf(was.url) && !again) {
-    throw failure(this, `Expected the server to send the form back to ${was.url}, but the browser is on ${this.page.url()}: the form was taken.`, 'A form the server refuses is shown again with the errors of its checks: a live page keeps it on the page, a controller renders it again in the answer to the address it was sent to.');
-  }
+  if (here === pathOf(was.url)) return;
+  // A controller renders a refused form again in its answer to the address it was sent to, with its button.
+  if (was.action && was.button && here === pathOf(was.action) && (await ifShown(buttonByName(this, was.button), this))) return;
+  throw failure(this, `Expected the server to send the form back to ${was.url}, but the form was taken.`, {
+    hint: 'a form the server refuses is shown again with the errors of its checks: a live page keeps it on the page, a controller renders it again in the answer to the address it was sent to.',
+  });
 });
 
 /**
@@ -197,13 +229,11 @@ Then(/^the field "([^"]+)" should show the error "([^"]+)"$/, async function (la
   await pageReady(this);
   const locator = await field(this, label);
   const want = clean(expected).toLowerCase();
-  const found = await eventually(this, () => fieldError(locator), (e) => e.invalid && e.text.toLowerCase().includes(want));
-  if (!found.text.toLowerCase().includes(want)) {
-    throw failure(this, `Expected the field "${label}" to show the error "${expected}", but it shows ${found.text ? `"${found.text}"` : 'no error'} (${this.page.url()}).`, 'The error of a field is the text its aria-describedby names, or the error element beside it in its wrapper; the changeset of the form words it. A live form shows the error of a field only once the field was used (typed in, or the form sent).');
-  }
-  if (!found.invalid) {
-    throw failure(this, `The field "${label}" shows the error "${found.text}", but it is not marked as invalid.`, 'A field with an error is marked: aria-invalid="true", or the error class of the input component.');
-  }
+  await eventually(this, () => fieldError(locator), (e) => e.invalid && e.text.toLowerCase().includes(want), {
+    message: `Expected the field "${label}" to show the error "${expected}".`,
+    found: (e) => (e && e.text ? `"${e.text}"${e.invalid ? '' : ' (the field is not marked as invalid)'}` : 'no error'),
+    hint: 'the error of a field is the text its aria-describedby names, or the error element beside it in its wrapper; the changeset of the form words it. A live form shows the error of a field only once the field was used (typed in, or the form sent).',
+  });
 });
 
 /**
@@ -219,11 +249,20 @@ Then(/^the field "([^"]+)" should show the error "([^"]+)"$/, async function (la
 Then(/^the field "([^"]+)" should show no error$/, async function (label) {
   await pageReady(this);
   const locator = await field(this, label);
-  const found = await eventually(this, () => fieldError(locator), (e) => !e.invalid && !e.text, 500);
-  if (found.invalid || found.text) {
-    throw failure(this, `Expected the field "${label}" to show no error, but it ${found.text ? `shows "${found.text}"` : 'is marked as invalid'} (${this.page.url()}).`, 'Only a field the server\'s checks refused shows an error.');
-  }
+  await eventually(this, () => fieldError(locator), (e) => !e.invalid && !e.text, {
+    message: `Expected the field "${label}" to show no error.`,
+    found: (e) => (e && e.text ? `"${e.text}"` : 'the field is marked as invalid'),
+    hint: 'only a field the server\'s checks refused shows an error.',
+  });
 });
+
+/** The labels of the visible fields of the page. */
+function visibleLabels(world) {
+  return readPage(world, () => [...document.querySelectorAll('input:not([type="hidden"]), select, textarea')]
+    .filter((el) => el.offsetWidth || el.offsetHeight)
+    .map((el) => (el.labels && el.labels[0] ? el.labels[0].textContent : el.getAttribute('aria-label') || el.name || '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean), undefined, []);
+}
 
 /**
  * The fields of the page show these errors, each with its error (a table
@@ -238,29 +277,43 @@ Then(/^the field "([^"]+)" should show no error$/, async function (label) {
 Then(/^the fields should show these errors( only)*:$/, async function (only, table) {
   await pageReady(this);
   const rows = table.raw().filter((r) => r.length >= 2 && !(clean(r[0]).toLowerCase() === 'field' && clean(r[1]).toLowerCase() === 'error'));
-  const problems = [];
-  for (const [label, expected] of rows) {
-    const locator = await field(this, label);
-    const want = clean(expected).toLowerCase();
-    const found = await eventually(this, () => fieldError(locator), (e) => e.invalid && e.text.toLowerCase().includes(want));
-    if (!found.invalid || !found.text.toLowerCase().includes(want)) problems.push(`"${label}": expected "${expected}", found ${found.text ? `"${found.text}"` : 'no error'}`);
-  }
-  if (only) {
-    const listedLabels = rows.map((r) => clean(r[0]).toLowerCase());
-    const labels = await this.page.evaluate(() => [...document.querySelectorAll('input:not([type="hidden"]), select, textarea')]
-      .filter((el) => el.offsetWidth || el.offsetHeight)
-      .map((el) => (el.labels && el.labels[0] ? el.labels[0].textContent : el.getAttribute('aria-label') || el.name || '').replace(/\s+/g, ' ').trim())
-      .filter(Boolean));
-    for (const label of labels) {
-      if (listedLabels.includes(clean(label).toLowerCase())) continue;
-      const found = await fieldError(await fieldByLabel(this, label));
-      if (found.text) problems.push(`"${label}": shows "${found.text}", which the table does not list`);
+  const fields = [];
+  for (const [label, expected] of rows) fields.push({ label, expected, locator: await field(this, label) });
+  const read = async () => {
+    const problems = [];
+    for (const f of fields) {
+      const found = await fieldError(f.locator);
+      if (!found.invalid || !found.text.toLowerCase().includes(clean(f.expected).toLowerCase())) {
+        problems.push(`"${f.label}": expected "${f.expected}", found ${found.text ? `"${found.text}"` : 'no error'}`);
+      }
     }
+    return problems;
+  };
+  await eventually(this, read, (problems) => problems.length === 0, {
+    message: 'The errors of the fields are not the expected ones.',
+    found: (problems) => (problems || []).join('; '),
+    hint: 'each row names a field by its label and a part of its error.',
+  });
+  if (!only) return;
+  const named = rows.map((r) => clean(r[0]).toLowerCase());
+  const others = [];
+  for (const label of await visibleLabels(this)) {
+    if (named.includes(clean(label).toLowerCase())) continue;
+    const found = await fieldError(fieldLocator(this, label));
+    if (found.text) others.push(`"${label}": shows "${found.text}", which the table does not list`);
   }
-  if (problems.length) {
-    throw failure(this, `The errors of the fields are not the expected ones (${this.page.url()}): ${problems.join('; ')}.`, 'Each row names a field by its label and a part of its error.');
+  if (others.length) {
+    throw failure(this, `The errors of the fields are not the expected ones: ${others.join('; ')}.`, {
+      hint: 'add a row for each field that shows an error, or leave out "only".',
+    });
   }
 });
+
+/** Does a message list hold a message with these words? */
+function holds(messages, expected) {
+  const want = clean(expected);
+  return (messages || []).some((m) => m.includes(want));
+}
 
 /**
  * A message of the page: a flash message, an alert, a status message or a
@@ -272,19 +325,17 @@ Then(/^the fields should show these errors( only)*:$/, async function (only, tab
  * Example #4: Then I should not see the message "Invalid email or password"
  * Example #5: But we should not see the message "Product updated successfully"
  */
-Then(/^(I |we )*should( not)* see the message "([^"]+)"$/, async function (pronounCase, not, expected) {
+Then(/^(?:I |we )*should( not)* see the message "([^"]+)"$/, async function (not, expected) {
   await pageReady(this);
-  const want = clean(expected);
   // A message that was closed counts as seen; "not" reads only what the page shows now.
   const read = async () => (not ? pageMessages(this) : [...await pageMessages(this), ...await shownMessages(this)]);
-  const has = (m) => m.some((x) => x.includes(want));
-  const messages = await eventually(this, read, (m) => (not ? !has(m) : has(m)), not ? 500 : budget(this));
-  if (!not && !has(messages)) {
-    throw failure(this, `Expected the message "${expected}", but the page's messages are ${listed(messages)} (${this.page.url()}).`, 'A message is read from the flash messages, the alerts, the status messages and the live regions of the page (role="alert", role="status", aria-live).');
-  }
-  if (not && has(messages)) {
-    throw failure(this, `Expected no message "${expected}", but the page shows it (${this.page.url()}).`, 'A flash message is shown on the next page only; a reload drops it.');
-  }
+  await eventually(this, read, (m) => (not ? !holds(m, expected) : holds(m, expected)), {
+    message: not ? `Expected no message "${expected}", but the page shows it.` : `Expected the message "${expected}", but the page does not show it.`,
+    found: (m) => `the messages ${listed(m)}`,
+    hint: not
+      ? 'a flash message is shown on the next page only; a reload drops it.'
+      : 'a message is read from the flash messages, the alerts, the status messages and the live regions of the page (role="alert", role="status", aria-live).',
+  });
 });
 
 /**
@@ -297,19 +348,20 @@ Then(/^(I |we )*should( not)* see the message "([^"]+)"$/, async function (prono
  * Example #4: But the message "You must log in to access this page." should be shown just once
  * Example #5: And the message "Logged out successfully." should be shown only once
  */
-Then(/^the message "([^"]+)" should be shown (?:only|just) once$/, { timeout: 60000 }, async function (expected) {
+Then(/^the message "([^"]+)" should be shown (?:only|just) once$/, async function (expected) {
   await pageReady(this);
-  const want = clean(expected);
   const read = async () => [...await pageMessages(this), ...await shownMessages(this)];
-  const first = await eventually(this, read, (m) => m.some((x) => x.includes(want)));
-  if (!first.some((x) => x.includes(want))) {
-    throw failure(this, `Expected the message "${expected}" on the page, but its messages are ${listed(first)} (${this.page.url()}).`, 'Do what sets it first.');
-  }
+  await eventually(this, read, (m) => holds(m, expected), {
+    message: `Expected the message "${expected}" on the page, but the page does not show it.`,
+    found: (m) => `the messages ${listed(m)}`,
+    hint: 'do what sets it first, then check it.',
+  });
   await open(this, this.page.url());
-  const again = await eventually(this, () => pageMessages(this), (m) => !m.some((x) => x.includes(want)), 500);
-  if (again.some((x) => x.includes(want))) {
-    throw failure(this, `Expected the message "${expected}" to be gone when the page is opened again, but it is still there (${this.page.url()}).`, 'A flash message (put_flash) lives for the next page only.');
-  }
+  await eventually(this, () => pageMessages(this), (m) => !holds(m, expected), {
+    message: `Expected the message "${expected}" to be gone when the page is opened again, but it is still there.`,
+    found: (m) => `the messages ${listed(m)}`,
+    hint: 'a flash message (put_flash) lives for the next page only.',
+  });
 });
 
 /**
@@ -322,19 +374,23 @@ Then(/^the message "([^"]+)" should be shown (?:only|just) once$/, { timeout: 60
  * Example #4: And we close the message "Invalid email or password"
  * Example #5: Then I close the message "Logged out successfully."
  */
-When(/^(I |we )*close the message "([^"]+)"$/, { timeout: 60000 }, async function (pronounCase, expected) {
+When(/^(?:I |we )*close the message "([^"]+)"$/, async function (expected) {
   await pageReady(this);
   const message = this.page.locator('[role="alert"], [role="status"]').filter({ hasText: clean(expected) }).filter({ visible: true }).first();
-  if (!(await message.count())) {
-    throw failure(this, `Expected the message "${expected}" on the page, but its messages are ${listed(await pageMessages(this))} (${this.page.url()}).`, 'Close a message the page shows now.');
+  if (!(await ifShown(message, this))) {
+    throw failure(this, `Expected the message "${expected}" on the page, but the page does not show it.`, {
+      found: `the messages ${listed(await pageMessages(this))}`,
+      hint: 'close a message the page shows now.',
+    });
   }
-  const close = message.getByRole('button', { name: /close|dismiss/i }).first();
-  const target = (await close.count()) ? close : message;
-  await afterAction(this, () => clickControl(this, target));
-  const gone = await eventually(this, () => pageMessages(this), (m) => !m.some((x) => x.includes(clean(expected))));
-  if (gone.some((x) => x.includes(clean(expected)))) {
-    throw failure(this, `Expected the message "${expected}" to close, but it is still shown (${this.page.url()}).`, 'A flash message closes on a click (it clears the flash on the server and hides itself).');
-  }
+  const close = message.getByRole('button', { name: /close|dismiss/i });
+  const target = (await close.count()) ? close.first() : message;
+  await afterAction(this, () => clickLocator(this.page, target, `the close button of "${expected}"`, { world: this }));
+  await eventually(this, () => pageMessages(this), (m) => !holds(m, expected), {
+    message: `Expected the message "${expected}" to close, but it is still shown.`,
+    found: (m) => `the messages ${listed(m)}`,
+    hint: 'a flash message closes on a click (it clears the flash on the server and hides itself).',
+  });
 });
 
 /**
@@ -351,10 +407,10 @@ Then(/^the field "([^"]+)" should (?:still hold "([^"]*)"|(be empty again))$/, a
   await pageReady(this);
   const locator = await field(this, label);
   const want = empty ? '' : expected;
-  const value = await eventually(this, () => locator.inputValue().catch(() => ''), (v) => v === want);
-  if (value !== want) {
-    throw failure(this, `Expected the field "${label}" to ${want ? `still hold "${want}"` : 'be empty'}, but it holds "${value}" (${this.page.url()}).`, want ? 'A form the server sends back keeps what was typed (the params of the changeset), except passwords.' : 'A password field is rendered without its value (the input component of a password field is given no value).');
-  }
+  await eventually(this, () => locator.inputValue(), (v) => v === want, {
+    message: `Expected the field "${label}" to ${want ? `still hold "${want}"` : 'be empty'}.`,
+    hint: want ? 'a form the server sends back keeps what was typed (the params of the changeset), except passwords.' : 'a password field is rendered without its value (the input component of a password field is given no value).',
+  });
 });
 
 /**
@@ -367,16 +423,21 @@ Then(/^the field "([^"]+)" should (?:still hold "([^"]*)"|(be empty again))$/, a
  * Example #4: And the last form should have been sent with a full page reload
  * Example #5: But the form should have been sent with a full page reload
  */
-Then(/^the( last)* form should have been sent (without|with) a full page reload$/, async function (last, how) {
+Then(/^the(?: last)* form should have been sent (without|with) a full page reload$/, async function (how) {
   const was = this.__formBefore;
-  if (!was) throw failure(this, 'Expected a form sent earlier in the scenario, but none was.', 'Send one first: "When I send the form with "Save Product"".');
+  if (!was) throw failure(this, 'Expected a form sent earlier in the scenario, but none was.', { hint: 'send one first: When I send the form with "Save Product"' });
   await pageReady(this);
   const same = (await documentId(this)) === was.doc;
   const info = await appInfo(this);
   if (how === 'without' && !same) {
-    throw failure(this, `Expected the form to have been sent over the socket of the live page, but the browser loaded a new document (${this.page.url()}).`, 'A form of a live page is sent over its socket when it has phx-submit; a form with an action and no phx-submit, or one the live page asks the browser to send (phx-trigger-action), loads a new document.');
+    throw failure(this, 'Expected the form to have been sent over the socket of the live page, but the browser loaded a new document.', {
+      hint: 'a form of a live page is sent over its socket when it has phx-submit; a form with an action and no phx-submit, or one the live page asks the browser to send (phx-trigger-action), loads a new document.',
+    });
   }
   if (how === 'with' && same) {
-    throw failure(this, `Expected the browser to send the form itself (a new document), but the page stayed (${this.page.url()}${info.live ? ': the live page took the form over its socket' : ''}).`, 'This holds for a form with an action and no phx-submit, and for a page that is not live.');
+    throw failure(this, 'Expected the browser to send the form itself (a new document), but the page stayed.', {
+      found: info.live ? 'the live page took the form over its socket' : 'the same document',
+      hint: 'this holds for a form with an action and no phx-submit, and for a page that is not live: Then the form should have been sent without a full page reload',
+    });
   }
 });

@@ -26,8 +26,9 @@ Feature: Assertions that must fail: live pages and their records
     Then the list should show the record "No such product"
 
   Scenario: A field checked as it is typed taken for a field with no error
-    Fails with: Expected the field "Name" to show no error, but it shows "can't be blank"
+    Fails with: Found: "can't be blank"
     Given I am a logged in user with the "administrator" user
     When I open "/products/new"
+    And I change the field "Name" to "Webship must-fail product"
     And I change the field "Name" to ""
     Then the field "Name" should show no error
