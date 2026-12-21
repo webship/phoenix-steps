@@ -4,7 +4,7 @@ Feature: Assertions that must fail: forms, the session and the error pages
   pass; the last one must fail, with the message its description announces and a hint.
 
   Scenario: The wrong error beside a field
-    Fails with: Expected the field "Email" to show the error "can't be blank", but it shows "has already been taken"
+    Fails with: Found: "has already been taken"
     Given I open "/users/register"
     When I fill in "Email" with "administrator@example.com"
     And I send the form with "Create an account"
@@ -20,7 +20,7 @@ Feature: Assertions that must fail: forms, the session and the error pages
       | Name  | can't be blank |
 
   Scenario: A message the page does not show
-    Fails with: Expected the message "Welcome back!", but the page's messages are
+    Fails with: Expected the message "Welcome back!", but the page does not show it.
     When I log in with the email "editor@example.com" and the password "wrong-password"
     Then I should see the message "Welcome back!"
 
@@ -51,3 +51,37 @@ Feature: Assertions that must fail: forms, the session and the error pages
     Fails with: Expected the details of the error (the debug page, a stack trace), but
     Given I open "/failing"
     Then the page should show the details of the error
+
+  Scenario: A login remembered on the device taken for one only this time
+    Fails with: Expected the login not to be remembered, but the browser keeps a lasting cookie.
+    When I fill in the login form as "editor"
+    And I send the form with "Log in and stay logged in"
+    Then the login should not be remembered on this device
+
+  Scenario: A field that holds another address
+    Fails with: Expected the field "Email" to still hold "editor@example.com".
+    Given I open "/users/register"
+    When I fill in "Email" with "administrator@example.com"
+    And I send the form with "Create an account"
+    Then the field "Email" should still hold "editor@example.com"
+
+  Scenario: A session cookie of another name
+    Fails with: Expected the session cookie "no-such-cookie", but the browser has none for this page.
+    Given I open "/users/log-in"
+    And the session cookie of the app is called "no-such-cookie"
+    Then the session cookie should be kept from scripts
+
+  Scenario: A message the page does not show, closed
+    Fails with: Expected the message "Product created successfully" on the page, but the page does not show it.
+    When I log in with the email "editor@example.com" and the password "wrong-password"
+    And I close the message "Product created successfully"
+
+  Scenario: A page of signed-in accounts taken for one that asks a signed-in account for a login
+    Fails with: Expected "/products" to send the browser to the login page, but it opened.
+    Given I am a logged in user with the "administrator" user
+    Then the page "/products" should ask for a login
+
+  Scenario: No session taken for one
+    Fails with: Expected no one to be logged in, but
+    Given I am a logged in user with the "editor" user
+    Then I should not be logged in

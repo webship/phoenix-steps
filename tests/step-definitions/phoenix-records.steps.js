@@ -9,7 +9,7 @@
 
 const { Then, When } = require('@cucumber/cucumber');
 const {
-  budget,
+  eventually,
   failure,
   listed,
   pageReady,
@@ -17,54 +17,32 @@ const {
   clickControl,
   documentId,
   controlByName,
-  visibleNames,
-  eventually,
-  frames,
+  shownControl,
   open,
   documentScript,
   documents,
   siteUrl,
+  recordRows,
+  rowHolds,
+  rowSummaries,
+  recordRow,
 } = require('./phoenix-helpers');
 
-/** The rows of the records of the page: the rows of the body of its table (or its tables). */
-function rows(world) {
-  return world.page.locator('table tbody tr').filter({ visible: true });
-}
-
-/** The words of each record row of the page, for a failure message. */
-async function rowTexts(world) {
-  return world.page.evaluate(() => [...document.querySelectorAll('table tbody tr')]
-    .filter((tr) => tr.offsetWidth || tr.offsetHeight)
-    .map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 3).join(' | '))
-    .filter(Boolean)
-    .slice(0, 15)).catch(() => []);
-}
-
-/** The number of record rows that have a cell with these words exactly (or, failing that, that hold them). */
-async function countRecord(world, name) {
-  return world.page.evaluate((wanted) => {
-    const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
-    const visible = [...document.querySelectorAll('table tbody tr')].filter((tr) => tr.offsetWidth || tr.offsetHeight);
-    const exact = visible.filter((tr) => [...tr.querySelectorAll('td')].some((td) => norm(td.textContent) === norm(wanted)));
-    return exact.length || visible.filter((tr) => norm(tr.textContent).includes(norm(wanted))).length;
-  }, name).catch(() => 0);
-}
-
-/** The row of a record: the first record row with a cell of these words exactly, else one that holds them. */
-async function recordRow(world, name) {
-  const all = rows(world);
-  const exact = all.filter({ has: world.page.locator('td', { hasText: new RegExp(`^\\s*${String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i') }) });
-  if (await exact.count()) return exact.first();
-  return all.filter({ hasText: name }).first();
-}
-
-/** The row of a record, or a failure that lists the records there are. */
-async function existingRow(world, name) {
+/** Wait until the list holds (or no longer holds) a record; fails with the records it lists. */
+async function waitForRecord(world, name, present) {
   await pageReady(world);
-  const read = () => countRecord(world, name);
-  if (!(await eventually(world, read, (n) => n > 0))) {
-    throw failure(world, `Expected a record "${name}" in the list, but ${world.page.url()} lists ${listed(await rowTexts(world))}.`, 'A record is found by the words of one of the cells of its row in the table of the page.');
-  }
+  await eventually(world, () => recordRows(world), (rows) => rows.some((row) => rowHolds(row, name)) === present, {
+    message: present ? `Expected the record "${name}" in the list, but the list does not show it.` : `Expected no record "${name}" in the list, but the list still shows it.`,
+    found: (rows) => `the records ${listed(rowSummaries(rows || []))}`,
+    hint: present
+      ? 'a record is found by the words of one of the cells of its row in the table of the page.'
+      : 'a record deleted from a live list leaves the list when the server answers the event (its row is removed from the stream).',
+  });
+}
+
+/** The row of a record, once the list shows it. */
+async function existingRow(world, name) {
+  await waitForRecord(world, name, true);
   return recordRow(world, name);
 }
 
@@ -79,15 +57,8 @@ async function existingRow(world, name) {
  * Example #4: But the list should not show the record "Webship renamed product"
  * Example #5: Then the list should show the record "19.99"
  */
-Then(/^the list should( not)* show the record "([^"]+)"$/, { timeout: 60000 }, async function (not, name) {
-  await pageReady(this);
-  const count = await eventually(this, () => countRecord(this, name), (n) => (not ? n === 0 : n > 0), budget(this));
-  if (!not && !count) {
-    throw failure(this, `Expected the record "${name}" in the list, but ${this.page.url()} lists ${listed(await rowTexts(this))}.`, 'A record is found by the words of one of the cells of its row in the table of the page.');
-  }
-  if (not && count) {
-    throw failure(this, `Expected no record "${name}" in the list, but ${this.page.url()} still shows ${count} row(s) with it.`, 'A record deleted from a live list leaves the list when the server answers the event (its row is removed from the stream).');
-  }
+Then(/^the list should( not)* show the record "([^"]+)"$/, async function (not, name) {
+  await waitForRecord(this, name, !not);
 });
 
 /**
@@ -100,11 +71,10 @@ Then(/^the list should( not)* show the record "([^"]+)"$/, { timeout: 60000 }, a
  * Example #4: Given I open the record "Webship test product"
  * Example #5: And we open the record "Webship renamed product"
  */
-When(/^(I |we )*open the record "([^"]+)"$/, { timeout: 60000 }, async function (pronounCase, name) {
+When(/^(?:I |we )*open the record "([^"]+)"$/, async function (name) {
   const row = await existingRow(this, name);
   const cell = row.locator('td').filter({ hasText: name }).first();
-  const target = (await cell.count()) ? cell : row.locator('td').first();
-  await afterAction(this, () => clickControl(this, target));
+  await afterAction(this, () => clickControl(this, cell, `the record "${name}"`));
 });
 
 /**
@@ -120,30 +90,35 @@ When(/^(I |we )*open the record "([^"]+)"$/, { timeout: 60000 }, async function 
  * Example #4: When we press "Show" in the record "Webship renamed product"
  * Example #5: And we press "Delete" in the record "Webship renamed product" and confirm
  */
-When(/^(I |we )*press "([^"]+)" in the record "([^"]+)"(?: and (confirm|cancel))?$/, { timeout: 60000 }, async function (pronounCase, control, name, answer) {
+When(/^(?:I |we )*press "([^"]+)" in the record "([^"]+)"(?: and (confirm|cancel))?$/, async function (control, name, answer) {
   const row = await existingRow(this, name);
-  const locator = await controlByName(this, control, row);
-  if (!(await locator.count())) {
-    throw failure(this, `Expected a link or a button "${control}" in the row of the record "${name}", but it has ${listed(await visibleNames(this, 'any', row))}.`, 'The controls of a row are its links and buttons, found by the words a person reads.');
-  }
+  const locator = await shownControl(this, controlByName(this, control, row), {
+    kind: 'link or button', name: control, where: `in the row of the record "${name}"`, scope: row,
+    hint: 'the controls of a row are its links and buttons, found by the whole words a person reads.',
+  });
+  // The answer to the browser's question is set before the click, as webship-js's dialog steps do.
   const asked = [];
   const onDialog = async (dialog) => {
     asked.push(dialog.message());
-    if (answer === 'confirm') await dialog.accept().catch(() => {});
-    else await dialog.dismiss().catch(() => {});
+    if (answer === 'confirm') await dialog.accept();
+    else await dialog.dismiss();
   };
   this.page.on('dialog', onDialog);
   try {
-    await afterAction(this, () => clickControl(this, locator));
-    await frames(this);
+    await afterAction(this, () => clickControl(this, locator, control));
   } finally {
     this.page.off('dialog', onDialog);
   }
   if (answer && !asked.length) {
-    throw failure(this, `Expected "${control}" in the record "${name}" to ask for a confirmation, but the browser asked nothing (${this.page.url()}).`, 'A control that asks first carries data-confirm with the question.');
+    throw failure(this, `Expected "${control}" in the record "${name}" to ask for a confirmation, but the browser asked nothing.`, {
+      hint: `a control that asks first carries data-confirm with the question: When I press "${control}" in the record "${name}"`,
+    });
   }
   if (!answer && asked.length) {
-    throw failure(this, `"${control}" in the record "${name}" asked "${asked[0]}", and the step did not say what to answer: it was refused.`, `Say it: When I press "${control}" in the record "${name}" and confirm (or and cancel).`);
+    throw failure(this, `"${control}" in the record "${name}" asked for a confirmation, and the step did not say what to answer: it was refused.`, {
+      found: `the question "${asked[0]}"`,
+      hint: `say it: When I press "${control}" in the record "${name}" and confirm`,
+    });
   }
 });
 
@@ -158,8 +133,8 @@ When(/^(I |we )*press "([^"]+)" in the record "([^"]+)"(?: and (confirm|cancel))
  * Example #4: When I open "/products/new" in a second page
  * Example #5: And we open "/products" in a second page
  */
-When(/^(I |we )*open "([^"]+)" in a second page$/, { timeout: 60000 }, async function (pronounCase, url) {
-  if (this.__secondPage) await this.__secondPage.close().catch(() => {});
+When(/^(?:I |we )*open "([^"]+)" in a second page$/, async function (url) {
+  if (this.__secondPage) await this.__secondPage.close();
   const page = await this.page.context().newPage();
   await page.addInitScript(documentScript);
   documents(page);
@@ -171,7 +146,7 @@ When(/^(I |we )*open "([^"]+)" in a second page$/, { timeout: 60000 }, async fun
   } finally {
     this.page = this.__firstPage;
   }
-  await this.page.bringToFront().catch(() => {});
+  await this.page.bringToFront();
 });
 
 /**
@@ -185,22 +160,22 @@ When(/^(I |we )*open "([^"]+)" in a second page$/, { timeout: 60000 }, async fun
  * Example #4: And we switch back to the first page
  * Example #5: Then I switch back to the first page
  */
-When(/^(I |we )*switch (to the second|back to the first) page$/, { timeout: 60000 }, async function (pronounCase, which) {
+When(/^(?:I |we )*switch (to the second|back to the first) page$/, async function (which) {
   if (which === 'to the second') {
-    if (!this.__secondPage) throw failure(this, 'Expected a second page, but the scenario opened none.', 'Open one first: "Given I open "/products" in a second page".');
+    if (!this.__secondPage) throw failure(this, 'Expected a second page, but the scenario opened none.', { hint: 'open one first: Given I open "/products" in a second page' });
     this.__firstPage = this.__firstPage || this.page;
     this.page = this.__secondPage;
-    await this.page.bringToFront().catch(() => {});
+    await this.page.bringToFront();
     await pageReady(this);
     return;
   }
-  if (!this.__firstPage) throw failure(this, 'Expected a first page to go back to, but the scenario never switched pages.', 'Switch to the second page first.');
+  if (!this.__firstPage) throw failure(this, 'Expected a first page to go back to, but the scenario never switched pages.', { hint: 'switch to the second page first: When I switch to the second page' });
   const second = this.__secondPage;
   this.page = this.__firstPage;
   this.__secondPage = null;
   this.__firstPage = null;
-  if (second && second !== this.page) await second.close().catch(() => {});
-  await this.page.bringToFront().catch(() => {});
+  if (second && second !== this.page) await second.close();
+  await this.page.bringToFront();
   await pageReady(this);
 });
 
@@ -217,12 +192,13 @@ When(/^(I |we )*switch (to the second|back to the first) page$/, { timeout: 6000
 Then(/^the page should not have been (?:loaded again|reloaded)$/, async function () {
   await pageReady(this);
   const known = this.__documentAtStart;
-  const now = await documentId(this);
   if (!known) {
-    throw failure(this, 'Expected the scenario to have a page to compare with, but it opened none with "I open".', 'Open a page first: "When I open "/products"".');
+    throw failure(this, 'Expected the scenario to have noted the page to compare with, but it noted none.', { hint: 'note the page first: When I note the page as it is now' });
   }
-  if (known.doc !== now && known.page === this.page) {
-    throw failure(this, `Expected the page to change without a reload, but the browser loaded a new document (${this.page.url()}).`, 'A live page changes in place: the server sends what changed over the socket.');
+  if (known.page === this.page && known.doc !== (await documentId(this))) {
+    throw failure(this, 'Expected the page to change without a reload, but the browser loaded a new document.', {
+      hint: 'a live page changes in place: the server sends what changed over the socket.',
+    });
   }
 });
 
@@ -236,7 +212,7 @@ Then(/^the page should not have been (?:loaded again|reloaded)$/, async function
  * Example #4: When I note the page as it is now
  * Example #5: And we note the page as it is now
  */
-When(/^(I |we )*note the page as it is now$/, async function (pronounCase) {
+When(/^(?:I |we )*note the page as it is now$/, async function () {
   await pageReady(this);
   this.__documentAtStart = { doc: await documentId(this), page: this.page };
 });

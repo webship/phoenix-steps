@@ -5,7 +5,8 @@
 #
 # Each account gets the password and is confirmed; an account that is there already gets its
 # password back. WEBSHIP_ACCOUNTS_MODE=remove removes the accounts of the list (their tokens go with
-# them), and WEBSHIP_ACCOUNTS_MODE=list prints every account the app holds, one line each.
+# them), and WEBSHIP_ACCOUNTS_MODE=list prints every account the app holds, one line each, and the
+# number of records of the generated list (products).
 #
 # It uses only what the authentication generator (mix phx.gen.auth Accounts User users) writes:
 # Site.Accounts.register_user/1, Site.Accounts.get_user_by_email/1 and
@@ -29,6 +30,9 @@ case System.get_env("WEBSHIP_ACCOUNTS_MODE", "write") do
     |> Enum.each(fn {email, confirmed_at} ->
       IO.puts("#{email} #{if confirmed_at, do: "confirmed", else: "unconfirmed"}")
     end)
+
+    # The records of the generated list, which the features make and delete again.
+    IO.puts("products #{Repo.aggregate("products", :count)}")
 
   "remove" ->
     for %{"email" => email} <- accounts do

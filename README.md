@@ -147,7 +147,10 @@ worldParameters: {
   // An error page (404, 403, 500) makes the browser log "Failed to load resource": the scenarios that open one
   // carry @js-off.
   javascript: { mode: 'warn', levels: ['error'], beforeScenario: false, afterScenario: true },
-  // … webship-js's own parameters (minWaitTime, screenshot …)
+  // The lengths of the waits, in milliseconds (webship-js's waitBudget): a control about to be used, what a step
+  // waits to see, a page to get ready. WEBSHIP_WAIT_LOOKUP, WEBSHIP_WAIT_STEP and WEBSHIP_WAIT_PAGE change them.
+  timeouts: { lookup: 5000, step: 10000, page: 30000 },
+  // … webship-js's own parameters (screenshot …)
 },
 ```
 
@@ -267,7 +270,9 @@ The steps of [Logging in first](#logging-in-first), and:
   open one carry `@js-off`.
 - **One kind of page per run.** A scenario that holds only for live pages carries `@live`, one only for pages
   rendered on each request `@controller`; leave out the other kind's tag.
-- **No step waits on the clock.**
+- **No step waits on the clock.** Each wait reads the app's own signals through webship-js's helpers (`pollPage`,
+  `eventually`, `ifShown`, `clickLocator`, `typeLocator`), and its length comes from `worldParameters.timeouts`
+  (`lookup`, `step`, `page`). On a slow machine, raise those; no step has a length of its own.
 
 ## What the app does that a suite meets
 
@@ -310,7 +315,7 @@ The steps of [Logging in first](#logging-in-first), and:
 
 [`.github/scripts/build-ddev-site.sh`](.github/scripts/build-ddev-site.sh) makes it in a DDEV project of type
 `generic` with a PostgreSQL database (the installer's default), whose web container runs the app's server as a
-daemon behind the project's address and is capped at 1.5 GB:
+daemon behind the project's address. The web and database containers are each capped at 1 GB (`MEMORY_LIMIT`):
 
 1. Elixir and Erlang/OTP, copied into the web image from the official Elixir image (`ELIXIR_IMAGE`, default
    `elixir:1.20.5-otp-29-slim`), with Hex, rebar and the installer (`PHX_NEW_VERSION`, default 1.8.19);
@@ -326,7 +331,8 @@ daemon behind the project's address and is capped at 1.5 GB:
 6. the accounts, written by a script of the pack's own ([`site/webship_accounts.exs`](site/webship_accounts.exs)),
    each confirmed with its password.
 
-`COUNTS_ONLY=1` prints the accounts the app holds; CI compares them before and after each run. `ACCOUNTS_ONLY=1`
+`COUNTS_ONLY=1` prints the accounts the app holds and the number of products; CI compares them before and after
+each run. `ACCOUNTS_ONLY=1`
 writes the accounts again; `SERVE_ONLY=1` compiles and serves the app again.
 
 ## The assertions that must fail

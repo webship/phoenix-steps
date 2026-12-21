@@ -25,11 +25,12 @@
 #   SERVER_MODE       production (MIX_ENV=prod, the assets built and
 #                     digested) or development (MIX_ENV=dev)         (default production)
 #   ACCOUNT_PASSWORD  the password of the accounts below             (default dD.123123ddd)
-#   MEMORY_LIMIT      the memory cap of the web container            (default 1536m)
+#   MEMORY_LIMIT      the memory cap of the web and db containers    (default 1g)
 #   ACCOUNTS_ONLY     1: build nothing; write the accounts below again
 #   SERVE_ONLY        1: build nothing; serve the app in SITE_DIR in SERVER_MODE
 #   COUNTS_ONLY       1: build nothing; print the accounts the app holds, one
-#                     line each (a run must leave them as it found them)
+#                     line each, and the number of records of the list (a run
+#                     must leave them as it found them)
 #
 # The accounts are configuration: this script writes them and cucumber.js
 # names them; the features never create or delete accounts. Both are
@@ -47,7 +48,7 @@ ELIXIR_IMAGE="${ELIXIR_IMAGE:-elixir:1.20.5-otp-29-slim}"
 PHX_NEW_VERSION="${PHX_NEW_VERSION:-1.8.19}"
 SERVER_MODE="${SERVER_MODE:-production}"
 ACCOUNT_PASSWORD="${ACCOUNT_PASSWORD:-dD.123123ddd}"
-MEMORY_LIMIT="${MEMORY_LIMIT:-1536m}"
+MEMORY_LIMIT="${MEMORY_LIMIT:-1g}"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SITE_DIR="${SITE_DIR:-$(mktemp -d)}"
 HOST="${PROJECT_NAME}.ddev.site"
@@ -123,7 +124,8 @@ serve() {
   wait_for_server
 }
 
-# The accounts the app holds, one line each (email and state).
+# The accounts the app holds, one line each (email and state), and the number
+# of records of the list.
 counts() {
   in_app "WEBSHIP_ACCOUNTS_MODE=list mix run priv/repo/webship_accounts.exs"
 }
@@ -220,6 +222,8 @@ YAMLEOF
 cat > .ddev/docker-compose.memory.yaml <<YAMLEOF
 services:
   web:
+    mem_limit: ${MEMORY_LIMIT}
+  db:
     mem_limit: ${MEMORY_LIMIT}
 YAMLEOF
 
