@@ -403,12 +403,24 @@ async function shownControl(world, locator, { kind, name, where, hint, scope }) 
   });
 }
 
-/** A form field by its label, placeholder or name (the order of webship-js's fillField). */
-function fieldLocator(world, label) {
-  const page = world.page;
-  return page.getByLabel(label, { exact: true })
-    .or(page.getByPlaceholder(label, { exact: true }))
-    .or(page.locator(`[name="${String(label).replace(/"/g, '\\"')}"]`));
+/** A form field by its label, placeholder or name (the order of webship-js's fillField), in the page or a part of it. */
+function fieldLocator(world, label, scope) {
+  const root = scope || world.page;
+  return root.getByLabel(label, { exact: true })
+    .or(root.getByPlaceholder(label, { exact: true }))
+    .or(root.locator(`[name="${String(label).replace(/"/g, '\\"')}"]`));
+}
+
+/** Remember the form a scenario sent last (by its id), so that a field named after it is looked for there first. */
+async function noteForm(world, control) {
+  try {
+    world.__formScope = await control.first().evaluate((el) => {
+      const form = el.tagName === 'FORM' ? el : (el.form || el.closest('form'));
+      return form && form.id ? `form#${CSS.escape(form.id)}` : null;
+    });
+  } catch {
+    world.__formScope = null;
+  }
 }
 
 /** The labels of the visible fields of the page, for a failure message. */
@@ -420,7 +432,13 @@ function visibleFields(world) {
     .filter(Boolean), undefined, []);
 }
 
-/** The visible field with this label, waited for (the lookup length), or a failure that lists the fields there are. */
+/**
+ * The visible field with this label, waited for (the lookup length), or a
+ * failure that lists the fields there are. When two forms of the page have a
+ * field of that label (the login page has an Email field in each of its
+ * forms), the one of the form the scenario sent last is meant, as a person
+ * means it; two visible fields left are a real ambiguity and fail.
+ */
 async function field(world, label) {
   const locator = fieldLocator(world, label);
   if (!(await ifShown(locator, world))) {
@@ -429,7 +447,17 @@ async function field(world, label) {
       hint: 'a field is found by its label, then its placeholder, then its name.',
     });
   }
-  return oneVisible(locator);
+  const visible = locator.filter({ visible: true });
+  const count = await visible.count();
+  if (count < 2) return oneVisible(locator);
+  if (world.__formScope) {
+    const scoped = fieldLocator(world, label, world.page.locator(world.__formScope)).filter({ visible: true });
+    if ((await scoped.count()) === 1) return scoped;
+  }
+  throw failure(world, `Expected one field "${label}", but the page shows ${count}.`, {
+    found: `the fields ${listed(await visibleFields(world))}`,
+    hint: 'name the field after the form it is in: send that form first (When I send the form with "…"), and the field of that form is meant.',
+  });
 }
 
 /**
@@ -675,6 +703,7 @@ async function submitLogin(world, login, password) {
   await fillLogin(world, login, password);
   const before = await documentId(world);
   world.__formBefore = { doc: before, url: world.page.url() };
+  await noteForm(world, loginForm(world));
   await clickControl(world, submitButton(loginForm(world)), 'Log in');
   await newDocument(world, before);
   await pageReady(world);
@@ -825,6 +854,7 @@ module.exports = {
   visibleNames,
   shownControl,
   fieldLocator,
+  noteForm,
   visibleFields,
   field,
   fieldError,

@@ -27,6 +27,7 @@ const {
   controlByName,
   shownControl,
   fieldLocator,
+  noteForm,
   field,
   fieldError,
   pageMessages,
@@ -98,6 +99,7 @@ When(/^(?:I |we )*send the form with "([^"]+)"$/, async function (name) {
     this.__formBefore.action = '';
   }
   this.__formBefore.button = name;
+  await noteForm(this, locator);
   await pressAndWait(this, locator, name);
 });
 
@@ -182,6 +184,7 @@ When(/^(?:I |we )*change the field "([^"]+)" to "([^"]*)"$/, async function (lab
   // A live page sends the form's fields to the server on a change: that counts as sending the form.
   this.__formBefore = await before(this);
   const locator = await field(this, label);
+  await noteForm(this, locator);
   await typeLocator(this.page, locator, value, { world: this, name: label });
   await pageReady(this);
 });
